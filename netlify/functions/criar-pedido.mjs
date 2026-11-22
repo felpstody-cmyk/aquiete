@@ -338,7 +338,7 @@ export default async (req) => {
           // Assunto com valor e prazo: e o que decide se o e-mail e aberto
           // no meio de uma caixa de entrada cheia.
           assunto: pedido.metodo === 'pix'
-            ? `Falta só o pagamento: seu Pix de R$ ${pedido.total.toFixed(2).replace('.', ',')} vence em 24h`
+            ? `Falta só o pagamento: seu Pix de R$ ${pedido.total.toFixed(2).replace('.', ',')} vence em 30 minutos`
             : `Seu boleto de R$ ${pedido.total.toFixed(2).replace('.', ',')} está pronto`,
           html: htmlAguardando({
             nome: cliente.nome,

@@ -61,7 +61,7 @@ export function textoZapPix({ nome, descricao, total }) {
     '',
     `Seu pedido saiu certinho aqui (${descricao || 'Aquiete'}, ${valor}), só falta o Pix cair.`,
     '',
-    'Se travou alguma coisa na hora de pagar ou ficou alguma dúvida, me chama por aqui mesmo que eu te ajudo. O código vence em 24h.',
+    'Se travou alguma coisa na hora de pagar ou ficou alguma dúvida, me chama por aqui mesmo que eu te ajudo. O código do Pix vale 30 minutos. Se o teu já passou disso, me responde aqui que eu gero outro na hora.',
   ].join('\n')
 }
 
