@@ -216,12 +216,12 @@ export function freteDoKit(kit, cep) {
  *
  * Por isso o frete grátis passou a ter teto. Até aqui a loja banca;
  * passou daqui, o cliente paga o frete INTEIRO, não a diferença — num
- * frete de R$ 60, bancar os primeiros R$ 25 ainda seria perder os R$ 25.
+ * frete de R$ 60, bancar os primeiros R$ 20 ainda seria perder os R$ 20.
  *
  * Fora do teto ficam, como sempre estiveram, o kit de 1 (que já cobra
  * frete) e os CEPs do Norte (que têm preço próprio, FRETE_NORTE).
  */
-export const TETO_FRETE_GRATIS = 25
+export const TETO_FRETE_GRATIS = 20
 
 /** O kit depende do teto? Só os de frete grátis, e fora do Norte. */
 export function freteTemTeto(kit, cep) {

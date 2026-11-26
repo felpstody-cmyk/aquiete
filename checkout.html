@@ -1178,7 +1178,7 @@ img,svg{display:block;max-width:100%}
      Nos kits de frete grátis a loja banca até o teto; passou dele, o
      cliente paga o frete INTEIRO, não a diferença. Fora do teto ficam o
      kit de 1 (que sempre cobrou) e o Norte (que tem preço próprio). */
-  var TETO_FRETE_GRATIS = 25;
+  var TETO_FRETE_GRATIS = 20;
   function freteTemTeto(){ return kit.frete === 0 && !ehNorte(cepDigitado); }
   function freteDaTela(envio){
     var cotado = envio && Number(envio.preco) > 0 ? Number(envio.preco) : null;
