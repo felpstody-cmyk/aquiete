@@ -135,7 +135,7 @@ export async function enviarZap({ telefone, texto }) {
  * "nao sei checar", que o vigia trata como "nao mexe".
  */
 
-async function chamarInstancia(caminho, metodo = 'GET', corpo = null) {
+export async function chamarInstancia(caminho, metodo = 'GET', corpo = null) {
   if (!zapAtivo()) return { ok: false, erro: 'ZAP_KEY nao configurada' }
   const { provedor, base, key } = config()
   if (provedor !== 'wame') return { ok: false, erro: 'provedor sem checagem de conexao' }
