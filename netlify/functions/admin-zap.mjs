@@ -27,7 +27,37 @@
  * o primeiro falha, e some sozinho quando a doc for corrigida.
  */
 
-import { chamarInstancia, enviarZap, numeroZap, zapAtivo } from './_lib/zap.mjs'
+import { chamarInstancia, enviarZap, numeroZap, zapAtivo, reiniciarZap } from './_lib/zap.mjs'
+
+/* Servidores da WAME que a documentação cita. A instância vive em UM
+ * deles e "Instance not found" é o que o errado responde — mesmo com a
+ * key certa, o que faz o erro parecer problema de credencial. A lista é
+ * fechada de propósito: `host` manda a ZAP_KEY junto, e isso não pode
+ * virar um jeito de apontar a chave pra um servidor qualquer. */
+const HOSTS = {
+  'us.api-wa.me': 'https://us.api-wa.me',
+  'server.api-wa.me': 'https://server.api-wa.me',
+  'server.wame.api.br': 'https://server.wame.api.br',
+  'api-wa.me': 'https://api-wa.me',
+  'wame.api.br': 'https://wame.api.br',
+  'br.api-wa.me': 'https://br.api-wa.me',
+  'eu.api-wa.me': 'https://eu.api-wa.me',
+}
+
+/** Mesma chamada de chamarInstancia, mas num servidor escolhido na mão. */
+async function chamarEm(host, caminho) {
+  const base = HOSTS[host]
+  if (!base) return { ok: false, erro: 'host fora da lista' }
+  try {
+    const r = await fetch(`${base}/${process.env.ZAP_KEY}${caminho}`, {
+      signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined,
+    })
+    const dados = await r.json().catch(() => ({}))
+    return { ok: r.ok, http: r.status, dados }
+  } catch (e) {
+    return { ok: false, erro: e.message }
+  }
+}
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -102,6 +132,11 @@ export default async (req) => {
       return json({ ok: r.ok, erro: r.erro || '', dados: r.dados ?? null })
     }
 
+    if (acao === 'restart') {
+      const r = await reiniciarZap()
+      return json(r)
+    }
+
     return json({ erro: 'Ação desconhecida' }, 400)
   }
 
@@ -153,6 +188,30 @@ export default async (req) => {
     if (!CRU_LIBERADO.test(caminho)) return json({ erro: 'caminho não liberado' }, 403)
     const r = await chamarInstancia(caminho)
     return json({ ok: r.ok, erro: r.erro || '', dados: r.dados ?? null })
+  }
+
+  /* Saúde ao vivo. O painel mostra o último valor CONHECIDO, que fica
+   * dizendo "conectado" muito depois de a instância ter sumido. */
+  if (acao === 'saude') {
+    const r = await chamarInstancia('/instance/health')
+    return json({ ok: r.ok, erro: r.erro || '', dados: r.dados ?? null })
+  }
+
+  /* Procura em qual servidor a instância está. Quando ela é movida, o
+   * host antigo responde 404 "Instance not found" e tudo para de uma vez
+   * sem nenhuma mensagem de erro útil. */
+  if (acao === 'procurar') {
+    const caminho = String(url.searchParams.get('caminho') || '/instance/health')
+    if (!CRU_LIBERADO.test(caminho)) return json({ erro: 'caminho não liberado' }, 403)
+    const nomes = Object.keys(HOSTS)
+    const todos = await Promise.all(nomes.map((h) => chamarEm(h, caminho)))
+    const achados = {}
+    nomes.forEach((h, i) => {
+      const r = todos[i]
+      achados[h] = { ok: r.ok, http: r.http ?? null, erro: r.erro || '',
+                     resumo: JSON.stringify(r.dados ?? null).slice(0, 300) }
+    })
+    return json({ ok: true, caminho, achados })
   }
 
   return json({ erro: 'Ação desconhecida' }, 400)
