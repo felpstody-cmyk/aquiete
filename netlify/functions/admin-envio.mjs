@@ -16,6 +16,17 @@
  *
  * Documento vai MASCARADO. Isto aqui existe pra conferir se bate, não
  * pra transportar CPF e CNPJ por aí.
+ *
+ * Também responde, por query:
+ *
+ *   ?agencias=1&uf=SC&cidade=Balneário+Piçarras[&empresa=<id>]
+ *     Onde dá pra POSTAR numa cidade. A cotação diz quem atende o
+ *     destino; isto diz se tem balcão perto de quem leva o pacote.
+ *
+ *   ?cep=<destino>&c=&l=&a=&p=&de=<CEP de origem>
+ *     Compara caixas, e com `de` compara saindo de outra origem sem
+ *     encostar em CEP_ORIGEM — que é a mesma variável que cota o frete
+ *     de quem está comprando agora.
  */
 
 import { chamar, base, configurado, soDigitos } from './_lib/melhorenvio.mjs'
@@ -55,9 +66,12 @@ const tipo = (d) => {
  * seria teoria — e teoria de cubagem erra, porque cada transportadora
  * tem mínimo e faixa própria.
  */
-async function cotarCaixa(cep, cx) {
+async function cotarCaixa(cep, cx, de) {
   const corpo = {
-    from: { postal_code: soDigitos(process.env.CEP_ORIGEM) },
+    // `de` existe pra comparar uma origem NOVA sem trocar CEP_ORIGEM: essa
+    // variavel e a mesma que cota o frete do site pra todo mundo, entao
+    // mexer nela pra testar muda o preco de quem esta comprando agora.
+    from: { postal_code: soDigitos(de || process.env.CEP_ORIGEM) },
     to: { postal_code: soDigitos(cep) },
     package: { height: cx.a, width: cx.l, length: cx.c, weight: cx.p },
     options: { receipt: false, own_hand: false, insurance_value: 0 },
@@ -73,6 +87,65 @@ async function cotarCaixa(cep, cx) {
 
 /** O que a transportadora cobra: o maior entre o peso real e o cúbico. */
 const cubado = (cx) => Number(((cx.c * cx.l * cx.a) / 6000).toFixed(3))
+
+/**
+ * As agencias de uma cidade, por transportadora.
+ *
+ * `GET /me/shipment/agencies` filtra por pais, estado, cidade e empresa --
+ * e so isso. Nao existe raio nem busca por CEP na API deles, entao "qual
+ * o ponto mais perto?" se responde olhando o endereco de cada um.
+ *
+ * Por que isso importa: a cotacao diz quem ATENDE o destino, nunca se tem
+ * balcao perto de quem leva o pacote. Foi essa diferenca que tirou a Loggi
+ * Express da cotacao em Chapeco -- atendia, mas obrigava uma segunda
+ * viagem. Mudou o endereco de quem posta, essa conta refaz inteira.
+ *
+ * A doc nao publica o formato da resposta (o schema do 200 vem vazio),
+ * entao aqui normaliza o que der e devolve o primeiro item cru junto, pra
+ * nao virar adivinhacao quando o formato mudar.
+ */
+async function agencias({ uf, cidade, empresa }) {
+  const busca = new URLSearchParams({ country: 'BR' })
+  if (uf) busca.set('state', String(uf).toUpperCase().slice(0, 2))
+  if (cidade) busca.set('city', cidade)
+  if (empresa) busca.set('company', empresa)
+
+  const r = await chamar(`/me/shipment/agencies?${busca}`, { metodo: 'GET' })
+  // Array puro ou embrulhado em { data: [...] } -- os dois aparecem na API
+  // deles dependendo do endpoint.
+  const lista = Array.isArray(r) ? r : Array.isArray(r?.data) ? r.data : []
+
+  return {
+    filtro: Object.fromEntries(busca),
+    total: lista.length,
+    pontos: lista.map((a) => {
+      // `address` as vezes e objeto, as vezes a propria rua em texto.
+      const end = a?.address && typeof a.address === 'object' ? a.address : {}
+      const rua = end.address || (typeof a?.address === 'string' ? a.address : '')
+      const cid =
+        end.city?.name ||
+        (typeof end.city === 'string' ? end.city : '') ||
+        a?.city ||
+        ''
+      return {
+        id: a?.id ?? null,
+        empresa:
+          a?.company?.name ||
+          a?.company_name ||
+          (typeof a?.company === 'string' ? a.company : '') ||
+          null,
+        nome: a?.name || a?.label || null,
+        endereco:
+          [rua, end.number || a?.number, end.district || a?.district]
+            .filter(Boolean)
+            .join(', ') || null,
+        cidade: cid || null,
+        cep: soDigitos(end.postal_code || a?.postal_code) || null,
+      }
+    }),
+    cru: lista[0] ?? null,
+  }
+}
 
 /**
  * O cadastro comercial do gateway, pra montar o REMETENTE_* sem digitar.
@@ -161,6 +234,22 @@ export default async (req) => {
     return json(await cadastroDoGateway().catch((err) => ({ erro: err.message })))
   }
 
+  /*
+   * ?agencias=1&uf=SC&cidade=Balneario+Picarras[&empresa=<id>]
+   *
+   * Sem uf/cidade usa o remetente que esta configurado hoje, que e o jeito
+   * de comparar "onde eu posto hoje" com "onde eu postaria depois".
+   */
+  if (q.get('agencias')) {
+    return json(
+      await agencias({
+        uf: q.get('uf') || e.REMETENTE_UF || '',
+        cidade: q.get('cidade') || e.REMETENTE_CIDADE || '',
+        empresa: q.get('empresa') || '',
+      }).catch((err) => ({ erro: err.message })),
+    )
+  }
+
   if (q.get('cep')) {
     const nova = {
       c: Number(q.get('c')), l: Number(q.get('l')),
@@ -168,11 +257,12 @@ export default async (req) => {
     }
     const atual = { c: 19, l: 12, a: 7, p: Number(q.get('p') || 0.1) }
     const [precoAtual, precoNovo] = await Promise.all([
-      cotarCaixa(q.get('cep'), atual).catch((err) => ({ erro: err.message })),
-      cotarCaixa(q.get('cep'), nova).catch((err) => ({ erro: err.message })),
+      cotarCaixa(q.get('cep'), atual, q.get('de')).catch((err) => ({ erro: err.message })),
+      cotarCaixa(q.get('cep'), nova, q.get('de')).catch((err) => ({ erro: err.message })),
     ])
     return json({
       cep: q.get('cep'),
+      saindoDe: soDigitos(q.get('de') || process.env.CEP_ORIGEM),
       atual: { medidas: `${atual.c}x${atual.l}x${atual.a}`, cubado: cubado(atual), real: atual.p, precos: precoAtual },
       nova: { medidas: `${nova.c}x${nova.l}x${nova.a}`, cubado: cubado(nova), real: nova.p, precos: precoNovo },
     })
