@@ -29,7 +29,7 @@
  *     de quem está comprando agora.
  */
 
-import { chamar, base, configurado, soDigitos } from './_lib/melhorenvio.mjs'
+import { chamar, base, configurado, soDigitos, cortado } from './_lib/melhorenvio.mjs'
 import { faltaNoRemetente } from './_lib/envio.mjs'
 import { listaDeVetos, vetar } from './_lib/dce.mjs'
 
@@ -129,21 +129,69 @@ async function agencias({ uf, cidade, empresa }) {
         ''
       return {
         id: a?.id ?? null,
-        empresa:
-          a?.company?.name ||
-          a?.company_name ||
-          (typeof a?.company === 'string' ? a.company : '') ||
-          null,
         nome: a?.name || a?.label || null,
+        // Quem atende o ponto vem como lista de ids, nao como nome.
+        // `?servicos=1` traduz id -> transportadora.
+        transportadoras: (a?.companies || []).map((c) => c?.id ?? c).filter((x) => x != null),
+        servicos: (a?.services || []).map((c) => c?.id ?? c).filter((x) => x != null),
         endereco:
           [rua, end.number || a?.number, end.district || a?.district]
             .filter(Boolean)
             .join(', ') || null,
         cidade: cid || null,
         cep: soDigitos(end.postal_code || a?.postal_code) || null,
+        // O horario vem dentro de `note`, em texto corrido. `business_hours`
+        // existe no formato mas veio nulo em tudo que se olhou ate aqui.
+        horario: a?.note || a?.business_hours || null,
+        telefone: soDigitos(a?.phone?.phone || a?.phone) || null,
+        mapa:
+          end.latitude && end.longitude
+            ? `https://www.google.com/maps?q=${end.latitude},${end.longitude}`
+            : null,
       }
     }),
     cru: lista[0] ?? null,
+  }
+}
+
+/**
+ * Id de transportadora e de servico -> nome, tirado da propria cotacao.
+ *
+ * A lista de agencias so devolve numero (`companies: [{ id: 12 }]`), e
+ * numero nao diz a ninguem se o ponto e da Jadlog ou da Loggi. A cotacao
+ * devolve os dois lados -- `company.id` com `company.name` -- entao ela
+ * serve de dicionario sem precisar de outro endpoint.
+ *
+ * Cota a caixa do kit de 2, que e a mais vendida, e aceita uma origem
+ * diferente: o mapa de quem atende muda conforme de onde sai.
+ */
+async function servicosDaOrigem(cep, de) {
+  const corpo = {
+    from: { postal_code: soDigitos(de || process.env.CEP_ORIGEM) },
+    to: { postal_code: soDigitos(cep) },
+    package: { height: 7, width: 12, length: 19, weight: 0.17 },
+    options: { receipt: false, own_hand: false, insurance_value: 0 },
+  }
+  const lista = await chamar('/me/shipment/calculate', { corpo })
+  const empresas = {}
+  const servicos = (Array.isArray(lista) ? lista : []).map((s) => {
+    if (s?.company?.id) empresas[s.company.id] = s.company.name || String(s.company.id)
+    return {
+      servico: s?.id ?? null,
+      nome: `${s?.company?.name || ''} ${s?.name || ''}`.trim(),
+      transportadora: s?.company?.id ?? null,
+      preco: s?.error ? null : Number(Number(s?.price).toFixed(2)),
+      prazo: s?.delivery_time ?? null,
+      // Cortado aqui dentro, nao pela API deles: ver SERVICOS_FORA.
+      foraDaCotacao: cortado(s?.id),
+      erro: s?.error || null,
+    }
+  })
+  return {
+    saindoDe: soDigitos(de || process.env.CEP_ORIGEM),
+    destino: soDigitos(cep),
+    transportadoras: empresas,
+    servicos,
   }
 }
 
@@ -240,6 +288,20 @@ export default async (req) => {
    * Sem uf/cidade usa o remetente que esta configurado hoje, que e o jeito
    * de comparar "onde eu posto hoje" com "onde eu postaria depois".
    */
+  /*
+   * ?servicos=1&cep=<destino>[&de=<CEP de origem>]
+   *
+   * Quem atende, por quanto, e o numero de cada um -- que e o que traduz
+   * o `transportadoras: [12]` da lista de agencias.
+   */
+  if (q.get('servicos')) {
+    return json(
+      await servicosDaOrigem(q.get('cep') || '01310100', q.get('de')).catch((err) => ({
+        erro: err.message,
+      })),
+    )
+  }
+
   if (q.get('agencias')) {
     return json(
       await agencias({
