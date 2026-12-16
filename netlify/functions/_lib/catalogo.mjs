@@ -220,8 +220,21 @@ export function freteDoKit(kit, cep) {
  *
  * Fora do teto ficam, como sempre estiveram, o kit de 1 (que já cobra
  * frete) e os CEPs do Norte (que têm preço próprio, FRETE_NORTE).
+ *
+ * SUBIU DE 20 PRA 21 EM 16/12/2026, quando a loja passou a postar em
+ * Balneário Piçarras e a operar só com os Correios. Saindo de lá o PAC
+ * custa R$ 20,62 pro Rio e pra Belo Horizonte — estourava o teto por 62
+ * centavos, e como quem estoura paga o frete INTEIRO, o cliente de lá
+ * veria "R$ 20,62" onde lia "frete grátis". Rio e BH são 9 das 30 vendas
+ * da loja, então a conta é fácil: bancar uns R$ 4 a mais nesses pedidos
+ * sai muito mais barato que perder o frete grátis em 30% das vendas.
+ *
+ * A proteção do caso do Maranhão (R$ 62,87) continua de pé: R$ 62 está
+ * muito acima de 21 do mesmo jeito que estava acima de 20, e o cliente
+ * continua pagando. O que mudou é só o caso que caía do lado errado por
+ * centavos. Ver [[aquiete-mudou-para-picarras]].
  */
-export const TETO_FRETE_GRATIS = 20
+export const TETO_FRETE_GRATIS = 21
 
 /** O kit depende do teto? Só os de frete grátis, e fora do Norte. */
 export function freteTemTeto(kit, cep) {
